@@ -1,0 +1,208 @@
+"""本地 TLS 终结：用 ca/ 里的中间证书为商店域名现签叶子，代理上层 HTTP/1.1。
+
+只改一个接口的响应体，其余原样转发。
+"""
+import os
+import socket
+import ssl
+import threading
+from datetime import datetime, timedelta
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
+
+import patch as patchmod
+
+HOST = "appstore.gacicv.com"
+CACHE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".cache")
+CRLF = b"\r\n"
+HEAD_END = CRLF + CRLF
+
+
+def _load_ca(ca_dir):
+    certs, keys = [], []
+    for name in os.listdir(ca_dir):
+        p = os.path.join(ca_dir, name)
+        if not os.path.isfile(p):
+            continue
+        with open(p, "rb") as f:
+            data = f.read()
+        if b"BEGIN CERTIFICATE" in data:
+            try:
+                certs.append(x509.load_pem_x509_certificate(data))
+                continue
+            except ValueError:
+                pass
+        if b"PRIVATE KEY" in data:
+            try:
+                keys.append(serialization.load_pem_private_key(data, password=None))
+                continue
+            except Exception:
+                pass
+        try:
+            certs.append(x509.load_der_x509_certificate(data))
+        except Exception:
+            pass
+    for cert in certs:
+        for key in keys:
+            try:
+                if cert.public_key().public_numbers() == key.public_key().public_numbers():
+                    return cert, key
+            except Exception:
+                continue
+    raise RuntimeError("ca/ 里没有找到配对的证书与私钥")
+
+
+def _leaf(ca_dir, host):
+    os.makedirs(CACHE, exist_ok=True)
+    crt_path = os.path.join(CACHE, host + ".crt")
+    key_path = os.path.join(CACHE, host + ".key")
+    if os.path.exists(crt_path) and os.path.exists(key_path):
+        return crt_path, key_path
+
+    ca_cert, ca_key = _load_ca(ca_dir)
+    key = ec.generate_private_key(ec.SECP256R1())
+    now = datetime.utcnow()
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, host)]))
+        .issuer_name(ca_cert.subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=365))
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName(host)]), critical=False)
+        .sign(ca_key, hashes.SHA256())
+    )
+    with open(crt_path, "wb") as f:
+        f.write(cert.public_bytes(serialization.Encoding.PEM))
+    with open(key_path, "wb") as f:
+        f.write(key.private_bytes(serialization.Encoding.PEM,
+                                  serialization.PrivateFormat.PKCS8,
+                                  serialization.NoEncryption()))
+    return crt_path, key_path
+
+
+def _read_headers(fp):
+    raw = b""
+    while HEAD_END not in raw:
+        chunk = fp.read(1)
+        if not chunk:
+            return None, b""
+        raw += chunk
+    head, rest = raw.split(HEAD_END, 1)
+    return head, rest
+
+
+def _content_length(head):
+    for line in head.split(CRLF)[1:]:
+        k, _, v = line.partition(b":")
+        if k.strip().lower() == b"content-length":
+            try:
+                return int(v.strip())
+            except ValueError:
+                return 0
+    return 0
+
+
+def _read_chunked(fp):
+    body = b""
+    while True:
+        line = fp.readline()
+        if not line:
+            break
+        try:
+            size = int(line.split(b";")[0].strip(), 16)
+        except ValueError:
+            break
+        if size == 0:
+            fp.readline()
+            break
+        body += fp.read(size)
+        fp.read(2)
+    return body
+
+
+def _handle(client, entry):
+    client.settimeout(30)
+    try:
+        fp = client.makefile("rb")
+        head, rest = _read_headers(fp)
+        if head is None:
+            return
+        lines = [l for l in head.split(CRLF) if not l.lower().startswith(b"accept-encoding")]
+        head = CRLF.join(lines)
+        path = head.split(CRLF, 1)[0].split(b" ")[1]
+        clen_in = _content_length(head)
+        body = (rest + fp.read(clen_in)) if clen_in else rest
+
+        up = socket.create_connection((HOST, 443), timeout=15)
+        uctx = ssl.create_default_context()
+        uctx.check_hostname = False
+        uctx.verify_mode = ssl.CERT_NONE
+        up = uctx.wrap_socket(up, server_hostname=HOST)
+        up.sendall(head + HEAD_END + body)
+
+        ufp = up.makefile("rb")
+        rhead, rrest = _read_headers(ufp)
+        if rhead is None:
+            return
+        if b"chunked" in rhead.lower():
+            rbody = rrest + _read_chunked(ufp)
+        else:
+            clen = _content_length(rhead)
+            rbody = (rrest + ufp.read(clen)) if clen else rrest
+
+        if patchmod.TARGET_PATH in path.decode("latin1"):
+            try:
+                rbody = patchmod.patch_body(rbody, entry)
+                hl = [l for l in rhead.split(CRLF)
+                      if not l.lower().startswith((b"content-length", b"transfer-encoding", b"content-encoding"))]
+                hl.append(b"Content-Length: " + str(len(rbody)).encode())
+                rhead = CRLF.join(hl)
+            except Exception:
+                pass
+
+        client.sendall(rhead + HEAD_END + rbody)
+        up.close()
+    except Exception:
+        pass
+    finally:
+        try:
+            client.close()
+        except Exception:
+            pass
+
+
+def _wrap(conn, ctx, entry):
+    try:
+        tls = ctx.wrap_socket(conn, server_side=True)
+    except Exception:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        return
+    _handle(tls, entry)
+
+
+def serve(port, ca_dir, entry, stop_event=None):
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    crt, key = _leaf(ca_dir, HOST)
+    ctx.load_cert_chain(crt, key)
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", port))
+    srv.listen(64)
+    srv.settimeout(1.0)
+    while not (stop_event and stop_event.is_set()):
+        try:
+            conn, _ = srv.accept()
+        except socket.timeout:
+            continue
+        except OSError:
+            break
+        threading.Thread(target=_wrap, args=(conn, ctx, entry), daemon=True).start()
+    srv.close()

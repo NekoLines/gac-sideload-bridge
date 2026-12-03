@@ -1,0 +1,13 @@
+{
+  "appName": "悟空识字",
+  "appPackage": "air.com.gongfubb.wksz.car",
+  "appProvider": "",
+  "latestVersion": "9.9.9",
+  "pkgUrl": "https://cdn.jsdelivr.net/gh/NekoLines/gac-sideload-bridge@v20261203-1154/app/release/app-20261203-1154.apk",
+  "pkgSize": 62373,
+  "pkgHash": "571740636d78e4e5f4fa1c36d088247ecf80d1d97ad7fa4cd20f32c6eb764510",
+  "pkgSignature": "Wq6h32wwOpOxCN5jPZxziw1rD3A+ntzPQtKoCxntxooiehKXf06BOkT+0CKW7neY8jgLZp6o3auFYYoWNauzLCz9yw+y3iGjrCOpD3k27zW7L9vv8ll5cZJ3ivdxLzFeQHiV3ZNpU3CnRdFR9yZ2d/Qjsl/Qtea5coVJJQJXIrxJp98x6jNe2nSFHXpvfznNPQoSXI5D0BB1LRcaWHATBZdfArhQGtYcs3lqne/mTyTD6ca6kijIzySZB3bXW83p+hH4gYjlBM33EInqHFhEUXDQY7E9drw2dEqU5BGA04lzBcrV+b6fwk3aCGIvLpNXNLJ2PVf0RdECmL3zjfUY4g==",
+  "signature": "Hd4rJ/ttgbUulXCuEGTmnmEFh0/2sScFW94kDzFMiyhnj5Ap4Q/JFN4V957sIGuxGxo7c3E69l8Qy4PtcZRRI8zdr/GTY43zahIc+Qhsfg6EvOw9/jmWq6rguJAVa0TclcvKE2cNE2cp/24t5P/4gD5nAF2cykfrpVHHK1fr5n5ovdhmTaa/gij72YWGMdJs8kHzvvwudAUBMjsTy6AAyRGAGwkD24IJ1D9gVLzDfCuExjiiapGNszLxCOB37OcQDvK7wRekNGEP9bTVyeU1FOV7mVl0wL1izYlaBslgJxDNbrVz8+ygoSDUYm8UctD0bycif314OuNkHE1YQEUfjQ==",
+  "newVerificationSignature": "iQM4kb9eHsd4+3UzeeHZJoTJNJhqplJ6IMSpH+I7BFG4BRlaHwmtz0jzqJF3xB/u4dCddgbkuLka39qMJJaqyscsdPcJTPB/71hIQ5X2x8otyrTkKMR76oUGPu1iH9y3wW5kXYEZUbWAwuSoozl4FYywS2QHLahEua1pmbQXhTDvKqsJ9E72J8LqXMth/yKbo/W3gt39qLGjnfiS5uBOsmKF1itNyZlSDFxN5S4Gp9wLZjotyRra9L06QdD5LUo3efsbcq5S9QS50OsM1xGSTb5Bg1isTjhK0R2q00urOx9c3b8Bj8AKXv+rCCQuV+C3XgMYr9FO4OVSYpZ0NC32iQ==",
+  "enableNewSignVerification": "on"
+}

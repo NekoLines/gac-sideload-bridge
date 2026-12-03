@@ -1,0 +1,10 @@
+out/
+.cache/
+__pycache__/
+*.pyc
+app/base.apk
+app/aligned.apk
+app/unaligned.apk
+app/res.zip
+app/assets/bridge.jar
+*.idsig
