@@ -149,11 +149,20 @@ def _handle(client, entry):
         rhead, rrest = _read_headers(ufp)
         if rhead is None:
             return
-        if b"chunked" in rhead.lower():
+        chunked = b"chunked" in rhead.lower()
+        if chunked:
             rbody = rrest + _read_chunked(ufp)
         else:
             clen = _content_length(rhead)
             rbody = (rrest + ufp.read(clen)) if clen else rrest
+
+        # 上游 chunked 已经被解成整块，回给客户端前必须去掉 Transfer-Encoding 并补
+        # Content-Length（否则客户端把 JSON 开头 0x7b 当 chunk 长度，curl 直接报错）
+        if chunked:
+            hl = [l for l in rhead.split(CRLF)
+                  if not l.lower().startswith((b"transfer-encoding", b"content-length"))]
+            hl.append(b"Content-Length: " + str(len(rbody)).encode())
+            rhead = CRLF.join(hl)
 
         if patchmod.TARGET_PATH in path.decode("latin1"):
             try:
@@ -194,7 +203,7 @@ def serve(port, ca_dir, entry, stop_event=None):
     ctx.load_cert_chain(crt, key)
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    srv.bind(("127.0.0.1", port))
+    srv.bind(("0.0.0.0", port))
     srv.listen(64)
     srv.settimeout(1.0)
     while not (stop_event and stop_event.is_set()):

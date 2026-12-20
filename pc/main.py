@@ -86,7 +86,7 @@ def cmd_hijack(cfg, entry):
     t = threading.Thread(target=tlsproxy.serve, args=(port, os.path.join(os.path.dirname(HERE), "ca"), entry, stop),
                          daemon=True)
     t.start()
-    print("TLS 终结已起：127.0.0.1:%d" % port)
+    print("TLS 终结已起：0.0.0.0:%d" % port)
 
     import redirect
     redirect.start(ips, port, stop)
