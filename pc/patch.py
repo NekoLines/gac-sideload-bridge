@@ -24,24 +24,23 @@ PATCH_FIELDS = [
 
 
 def patch_body(body: bytes, entry: dict) -> bytes:
-    """把首页列表改成只剩 entry 这一个应用，并清掉其它展示应用的区块。"""
+    """只把首页列表第一条换成 entry，其它条目与区块原样保留（与 mitm 规则一致）。"""
     data = json.loads(body.decode("utf-8"))
-    page = (data.get("data") or {}).get(LIST_KEY) or {}
-    rows = page.get(LIST_FIELD)
+    rows = (((data.get("data") or {}).get(LIST_KEY) or {}).get(LIST_FIELD))
     if not isinstance(rows, list) or not rows:
         raise ValueError("首页列表为空或结构不符")
+    row = rows[0]
     pkg = entry.get("appPackage")
-    row = next((r for r in rows if pkg and r.get("appPackage") == pkg), rows[0])
+    real = next((r for r in rows if pkg and r.get("appPackage") == pkg), None)
+    if real:
+        for k in ("logoUrl", "logoFileId", "appDesc", "appIntro"):
+            if real.get(k):
+                row[k] = real[k]
     for src, dst in PATCH_FIELDS:
         if src in entry and entry[src] is not None:
             row[dst] = entry[src]
-    page[LIST_FIELD] = [row]
-    for k in ("totalCount", "pageSize", "pageCount"):
-        if k in page:
-            page[k] = 1
-    for key in ("bannerList", "commendList", "cateNameList", "commendListV2"):
-        if key in data.get("data", {}):
-            data["data"][key] = []
+    for i in range(len(rows)):          # 列表每一项都换成这条
+        rows[i] = dict(row)
     return json.dumps(data, ensure_ascii=False).encode("utf-8")
 
 
