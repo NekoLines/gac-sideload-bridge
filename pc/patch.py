@@ -20,6 +20,10 @@ PATCH_FIELDS = [
     ("signature", "signature"),
     ("newVerificationSignature", "newVerificationSignature"),
     ("enableNewSignVerification", "enableNewSignVerification"),
+    ("appDesc", "appDesc"),
+    ("appIntro", "appIntro"),
+    ("logoUrl", "logoUrl"),
+    ("logoFileId", "logoFileId"),
 ]
 
 
