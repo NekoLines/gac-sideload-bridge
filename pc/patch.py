@@ -45,6 +45,18 @@ def patch_body(body: bytes, entry: dict) -> bytes:
     return json.dumps(data, ensure_ascii=False).encode("utf-8")
 
 
+def patch_detail(body: bytes, entry: dict) -> bytes:
+    """详情页（/appinfo/appinfos/...）：把 entry 的字段写进 data。"""
+    data = json.loads(body.decode("utf-8"))
+    row = data.get("data")
+    if not isinstance(row, dict) or not row:
+        raise ValueError("详情页结构不符")
+    for src, dst in PATCH_FIELDS:
+        if src in entry and entry[src] is not None:
+            row[dst] = entry[src]
+    return json.dumps(data, ensure_ascii=False).encode("utf-8")
+
+
 if __name__ == "__main__":
     # 离线自测：用一条与线上同结构的样例验证字段落位
     sample = {

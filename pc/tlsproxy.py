@@ -166,9 +166,16 @@ def _handle(client, entry, upstream_port=443, client_cert=None):
             hl.append(b"Content-Length: " + str(len(rbody)).encode())
             rhead = CRLF.join(hl)
 
-        if patchmod.TARGET_PATH in path.decode("latin1"):
+        p = path.decode("latin1")
+        if "/appinfo/appinfos/" in p:
+            fn = patchmod.patch_detail
+        elif "/homepage/info" in p or "/homepage/v2/info/" in p:
+            fn = patchmod.patch_body
+        else:
+            fn = None
+        if fn is not None:
             try:
-                rbody = patchmod.patch_body(rbody, entry)
+                rbody = fn(rbody, entry)
                 hl = [l for l in rhead.split(CRLF)
                       if not l.lower().startswith((b"content-length", b"transfer-encoding", b"content-encoding"))]
                 hl.append(b"Content-Length: " + str(len(rbody)).encode())
