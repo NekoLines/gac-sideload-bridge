@@ -24,15 +24,24 @@ PATCH_FIELDS = [
 
 
 def patch_body(body: bytes, entry: dict) -> bytes:
-    """把 entry 的字段写进首页列表第一条，返回新的响应体。"""
+    """把首页列表改成只剩 entry 这一个应用，并清掉其它展示应用的区块。"""
     data = json.loads(body.decode("utf-8"))
-    rows = (((data.get("data") or {}).get(LIST_KEY) or {}).get(LIST_FIELD))
+    page = (data.get("data") or {}).get(LIST_KEY) or {}
+    rows = page.get(LIST_FIELD)
     if not isinstance(rows, list) or not rows:
         raise ValueError("首页列表为空或结构不符")
-    row = rows[0]
+    pkg = entry.get("appPackage")
+    row = next((r for r in rows if pkg and r.get("appPackage") == pkg), rows[0])
     for src, dst in PATCH_FIELDS:
         if src in entry and entry[src] is not None:
             row[dst] = entry[src]
+    page[LIST_FIELD] = [row]
+    for k in ("totalCount", "pageSize", "pageCount"):
+        if k in page:
+            page[k] = 1
+    for key in ("bannerList", "commendList", "cateNameList", "commendListV2"):
+        if key in data.get("data", {}):
+            data["data"][key] = []
     return json.dumps(data, ensure_ascii=False).encode("utf-8")
 
 
