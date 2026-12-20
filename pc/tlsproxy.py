@@ -125,7 +125,7 @@ def _read_chunked(fp):
     return body
 
 
-def _handle(client, entry):
+def _handle(client, entry, upstream_port=443, client_cert=None):
     client.settimeout(30)
     try:
         fp = client.makefile("rb")
@@ -138,10 +138,12 @@ def _handle(client, entry):
         clen_in = _content_length(head)
         body = (rest + fp.read(clen_in)) if clen_in else rest
 
-        up = socket.create_connection((HOST, 443), timeout=15)
+        up = socket.create_connection((HOST, upstream_port), timeout=15)
         uctx = ssl.create_default_context()
         uctx.check_hostname = False
         uctx.verify_mode = ssl.CERT_NONE
+        if client_cert:                # 4430 走 mTLS，需要带上车机客户端证书（PEM 含私钥）
+            uctx.load_cert_chain(client_cert)
         up = uctx.wrap_socket(up, server_hostname=HOST)
         up.sendall(head + HEAD_END + body)
 
@@ -185,7 +187,7 @@ def _handle(client, entry):
             pass
 
 
-def _wrap(conn, ctx, entry):
+def _wrap(conn, ctx, entry, upstream_port=443, client_cert=None):
     try:
         tls = ctx.wrap_socket(conn, server_side=True)
     except Exception:
@@ -194,13 +196,38 @@ def _wrap(conn, ctx, entry):
         except Exception:
             pass
         return
-    _handle(tls, entry)
+    _handle(tls, entry, upstream_port, client_cert)
 
 
-def serve(port, ca_dir, entry, stop_event=None):
+def _chain_file(ca_dir, host, crt_path):
+    """拼 TLS 证书链：叶证书 + 签发它的中间 CA + ca/ 里的其它证书（根）。"""
+    ca_cert, _ = _load_ca(ca_dir)
+    parts = [open(crt_path, "rb").read(), ca_cert.public_bytes(serialization.Encoding.PEM)]
+    for name in os.listdir(ca_dir):
+        p = os.path.join(ca_dir, name)
+        if not os.path.isfile(p):
+            continue
+        data = open(p, "rb").read()
+        try:
+            c = x509.load_pem_x509_certificate(data)
+        except Exception:
+            try:
+                c = x509.load_der_x509_certificate(data)
+            except Exception:
+                continue
+        if c.subject == ca_cert.subject:
+            continue
+        parts.append(c.public_bytes(serialization.Encoding.PEM))
+    path = os.path.join(CACHE, host + ".chain.crt")
+    with open(path, "wb") as f:
+        f.write(b"".join(parts))
+    return path
+
+
+def serve(port, ca_dir, entry, stop_event=None, upstream_port=443, client_cert=None):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     crt, key = _leaf(ca_dir, HOST)
-    ctx.load_cert_chain(crt, key)
+    ctx.load_cert_chain(_chain_file(ca_dir, HOST, crt), key)
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("0.0.0.0", port))
@@ -213,5 +240,5 @@ def serve(port, ca_dir, entry, stop_event=None):
             continue
         except OSError:
             break
-        threading.Thread(target=_wrap, args=(conn, ctx, entry), daemon=True).start()
+        threading.Thread(target=_wrap, args=(conn, ctx, entry, upstream_port, client_cert), daemon=True).start()
     srv.close()

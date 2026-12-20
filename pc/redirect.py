@@ -197,7 +197,11 @@ def start(store_ips, local_port, stop_event=None):
         if pkt[9] != 6:            # 只要 TCP
             return None
         dport = struct.unpack("!H", bytes(pkt[22:24]))[0]
-        if dport not in (80, 443):
+        if dport in (80, 443):
+            target_port = local_port
+        elif dport == 4430:            # 车机商店 API 走 4430（mTLS）
+            target_port = local_port + 1
+        else:
             return None
         dst = socket.inet_ntoa(bytes(pkt[_IP_DST:_IP_DST + 4]))
         if dst not in ips:
@@ -214,29 +218,33 @@ def start(store_ips, local_port, stop_event=None):
                 return None
             return _DROP
         _set_ip(pkt, _IP_DST, local_ip)
-        pkt[22:24] = struct.pack("!H", local_port)
+        pkt[22:24] = struct.pack("!H", target_port)
         return pkt
 
     def from_local(pkt):
         if pkt[9] != 6:
             return None
         sport = struct.unpack("!H", bytes(pkt[20:22]))[0]
-        if sport != local_port:
+        if sport == local_port:
+            src_port = 443
+        elif sport == local_port + 1:
+            src_port = 4430
+        else:
             return None
         src = socket.inet_ntoa(bytes(pkt[_IP_SRC:_IP_SRC + 4]))
         if src != local_ip:
             return None
         _set_ip(pkt, _IP_SRC, ips[0])
-        pkt[20:22] = struct.pack("!H", 443)
+        pkt[20:22] = struct.pack("!H", src_port)
         return pkt
 
     # 抓包：车机(经热点转发) → 商店 80/443（FORWARD 层不能写 outbound）
-    flt_out = "tcp and (tcp.DstPort == 443 or tcp.DstPort == 80)"
+    flt_out = "tcp and (tcp.DstPort == 443 or tcp.DstPort == 80 or tcp.DstPort == 4430)"
     # 回程：本机代理端口发出的包。多网卡（热点 + WLAN/VPN）时这类包会出现在
     # FORWARD 层（嗅探实证：10.11.0.132:18443 -> 192.168.137.x 走 FORWARD），
     # 单网卡时在 NETWORK outbound 层，所以两层都挂。
-    flt_back_fwd = "tcp and tcp.SrcPort == %d" % local_port
-    flt_back_net = "outbound and tcp and tcp.SrcPort == %d" % local_port
+    flt_back_fwd = "tcp and (tcp.SrcPort == %d or tcp.SrcPort == %d)" % (local_port, local_port + 1)
+    flt_back_net = "outbound and tcp and (tcp.SrcPort == %d or tcp.SrcPort == %d)" % (local_port, local_port + 1)
     h_fwd = dv.open(flt_out, LAYER_NETWORK_FORWARD)
     h_net = dv.open("false", LAYER_NETWORK)      # 仅用于 inbound 注入，不拦收
     h_back_fwd = dv.open(flt_back_fwd, LAYER_NETWORK_FORWARD)

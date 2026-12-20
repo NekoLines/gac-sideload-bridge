@@ -83,14 +83,17 @@ def cmd_hijack(cfg, entry):
     print("商店解析：%s" % ", ".join(ips))
 
     stop = threading.Event()
-    t = threading.Thread(target=tlsproxy.serve, args=(port, os.path.join(os.path.dirname(HERE), "ca"), entry, stop),
-                         daemon=True)
-    t.start()
-    print("TLS 终结已起：0.0.0.0:%d" % port)
+    ca_dir = os.path.join(os.path.dirname(HERE), "ca")
+    api_port = cfg.getint("net", "api_port", fallback=4430)
+    client_cert = cfg.get("net", "client_cert", fallback="").strip() or None
+    threading.Thread(target=tlsproxy.serve, args=(port, ca_dir, entry, stop), daemon=True).start()
+    threading.Thread(target=tlsproxy.serve, args=(port + 1, ca_dir, entry, stop),
+                     kwargs=dict(upstream_port=api_port, client_cert=client_cert), daemon=True).start()
+    print("TLS 终结已起：0.0.0.0:%d（443）/ %d（%d）" % (port, port + 1, api_port))
 
     import redirect
     redirect.start(ips, port, stop)
-    print("WinDivert 重定向已起（仅商店 IP 的 80/443）")
+    print("WinDivert 重定向已起（商店 IP 的 80/443/4430）")
 
     ssid = cfg.get("net", "ssid")
     pwd = cfg.get("net", "password")
