@@ -61,10 +61,17 @@ def cmd_check(cfg, entry):
     print("[%s] manifest 三签/地址    %s" % ("OK" if not missing else "--",
                                           "完整" if not missing else "缺：" + ",".join(missing)))
     ok &= not missing
-    cc = cfg.get("net", "client_cert", fallback="").strip()
-    if cc:
-        print("[%s] 4430 客户端证书        %s" % ("OK" if os.path.exists(cc) else "--", cc))
-        ok &= os.path.exists(cc)
+    if cfg.getboolean("net", "offline", fallback=False):
+        od = os.path.join(HERE, "offline")
+        has_od = os.path.isdir(od) and all(os.path.exists(os.path.join(od, f))
+                                           for f in ("homepage.json", "detail.json", "pubkey.pem"))
+        print("[%s] 离线应答资源            %s" % ("OK" if has_od else "--", od))
+        ok &= has_od
+    else:
+        cc = cfg.get("net", "client_cert", fallback="").strip()
+        if cc:
+            print("[%s] 4430 客户端证书        %s" % ("OK" if os.path.exists(cc) else "--", cc))
+            ok &= os.path.exists(cc)
     adb = adbkit.find_adb(cfg.get("adb", "path", fallback=""))
     print("[%s] adb                   %s" % ("OK" if adb else "--", adb))
     try:
@@ -89,13 +96,19 @@ def cmd_hijack(cfg, entry):
     stop = threading.Event()
     ca_dir = os.path.join(os.path.dirname(HERE), "ca")
     api_port = cfg.getint("net", "api_port", fallback=4430)
-    client_cert = cfg.get("net", "client_cert", fallback="").strip() or None
-    if client_cert and not os.path.exists(client_cert):
-        print("警告：client_cert 不存在：%s —— 4430 上游会握手失败（车机商店只走 4430）" % client_cert)
-    threading.Thread(target=tlsproxy.serve, args=(port, ca_dir, entry, stop), daemon=True).start()
-    threading.Thread(target=tlsproxy.serve, args=(port + 1, ca_dir, entry, stop),
-                     kwargs=dict(upstream_port=api_port, client_cert=client_cert), daemon=True).start()
-    print("TLS 终结已起：0.0.0.0:%d（443）/ %d（%d）" % (port, port + 1, api_port))
+    if cfg.getboolean("net", "offline", fallback=False):
+        odir = os.path.join(HERE, "offline")
+        threading.Thread(target=tlsproxy.serve_offline, args=(port, ca_dir, entry, odir, stop), daemon=True).start()
+        threading.Thread(target=tlsproxy.serve_offline, args=(port + 1, ca_dir, entry, odir, stop), daemon=True).start()
+        print("TLS 终结已起（离线本地应答）：0.0.0.0:%d / %d" % (port, port + 1))
+    else:
+        client_cert = cfg.get("net", "client_cert", fallback="").strip() or None
+        if client_cert and not os.path.exists(client_cert):
+            print("警告：client_cert 不存在：%s —— 4430 上游会握手失败（车机商店只走 4430）" % client_cert)
+        threading.Thread(target=tlsproxy.serve, args=(port, ca_dir, entry, stop), daemon=True).start()
+        threading.Thread(target=tlsproxy.serve, args=(port + 1, ca_dir, entry, stop),
+                         kwargs=dict(upstream_port=api_port, client_cert=client_cert), daemon=True).start()
+        print("TLS 终结已起：0.0.0.0:%d（443）/ %d（%d）" % (port, port + 1, api_port))
 
     import redirect
     redirect.start(ips, port, stop)

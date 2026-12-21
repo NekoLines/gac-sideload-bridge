@@ -2,6 +2,8 @@
 
 只改一个接口的响应体，其余原样转发。
 """
+import base64
+import json
 import os
 import socket
 import ssl
@@ -229,6 +231,105 @@ def _chain_file(ca_dir, host, crt_path):
     with open(path, "wb") as f:
         f.write(b"".join(parts))
     return path
+
+
+_EMPTY_LIST = b'{"code":"0000","msg":null,"data":[],"success":true}'
+_QUERYINUSE_TIME = 1763433973000
+
+
+def _spki_b64(pem_text):
+    body = "".join(l.strip() for l in pem_text.splitlines() if not l.startswith("-----"))
+    return base64.b64encode(base64.b64decode(body)).decode("ascii")
+
+
+class _Offline:
+    """离线应答：appstore 接口用本地资源回答，不连上游服务器。"""
+
+    def __init__(self, offline_dir, entry):
+        home = open(os.path.join(offline_dir, "homepage.json"), "rb").read()
+        detail = open(os.path.join(offline_dir, "detail.json"), "rb").read()
+        pub = open(os.path.join(offline_dir, "pubkey.pem"), encoding="utf-8").read()
+        self.home = patchmod.patch_body(home, entry)
+        self.detail = patchmod.patch_detail(detail, entry)
+        qi = {"code": "0000", "msg": None, "success": True,
+              "data": {"id": 1, "pubKey": _spki_b64(pub), "privateKey": None,
+                       "createBy": 0, "createTime": 1607949320000, "updateBy": 0,
+                       "updateTime": _QUERYINUSE_TIME, "isDeleted": 0}}
+        self.queryinuse = json.dumps(qi, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def _handle_offline(client, off):
+    client.settimeout(30)
+    try:
+        fp = client.makefile("rb")
+        head, rest = _read_headers(fp)
+        if head is None:
+            return
+        req = head.split(CRLF, 1)[0].split(b" ")
+        path = req[1].decode("latin1") if len(req) > 1 else "/"
+        clen = _content_length(head)
+        if clen:
+            fp.read(clen)
+        p = path.split("?", 1)[0]
+        body = None
+        if "/appinfo/appinfos/lageModel" in p:
+            body = _EMPTY_LIST
+        elif "/appRsaKey/queryInuse" in p:
+            body = off.queryinuse
+        elif "/appupdate/availables" in p or "/appmsg/new/app" in p:
+            body = _EMPTY_LIST
+        elif "/homepage/info" in p or "/homepage/v2/info" in p:
+            body = off.home
+        elif "/appinfo/appinfos/" in p:
+            seg = p.split("/appinfo/appinfos/", 1)[1].split("/")
+            if seg and seg[0].isdigit():
+                body = off.detail
+        if body is None:
+            resp = b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        else:
+            resp = (b"HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n"
+                    b"Content-Length: " + str(len(body)).encode() + b"\r\nConnection: close\r\n\r\n" + body)
+        client.sendall(resp)
+    except Exception:
+        pass
+    finally:
+        try:
+            client.close()
+        except Exception:
+            pass
+
+
+def _wrap_offline(conn, ctx, off):
+    try:
+        tls = ctx.wrap_socket(conn, server_side=True)
+    except Exception:
+        try:
+            conn.close()
+        except Exception:
+            pass
+        return
+    _handle_offline(tls, off)
+
+
+def serve_offline(port, ca_dir, entry, offline_dir, stop_event=None):
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    crt, key = _leaf(ca_dir, HOST)
+    ctx.load_cert_chain(_chain_file(ca_dir, HOST, crt), key)
+    off = _Offline(offline_dir, entry)
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("0.0.0.0", port))
+    srv.listen(64)
+    srv.settimeout(1.0)
+    while not (stop_event and stop_event.is_set()):
+        try:
+            conn, _ = srv.accept()
+        except socket.timeout:
+            continue
+        except OSError:
+            break
+        threading.Thread(target=_wrap_offline, args=(conn, ctx, off), daemon=True).start()
+    srv.close()
 
 
 def serve(port, ca_dir, entry, stop_event=None, upstream_port=443, client_cert=None):
