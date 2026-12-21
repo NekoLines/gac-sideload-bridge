@@ -156,13 +156,59 @@ public final class EngBridge {
         exec("/system/bin/setprop", "persist.sys.verify_apk", "0");
         // 2) 以商店身份安装
         String[] res = exec("/system/bin/pm", "install", "-i", INSTALLER, "-r", path);
-        String first = res[1].isEmpty() ? res[2] : res[1];
+        String out = res[2];
+        // system_server 读不了 /sdcard（fuse）时会报 avc denied：拷到它能读的目录再装
+        if (!res[0].equals("0") && (out.contains("avc") || out.contains("denied"))) {
+            String staged = stage(f);
+            if (staged != null) {
+                res = exec("/system/bin/pm", "install", "-i", INSTALLER, "-r", staged);
+                out = res[2];
+                new File(staged).delete();
+            }
+        }
+        String first = res[1].isEmpty() ? out : res[1];
         if (res[0].equals("0")) {
             String allow = "";
             if (pkg != null && pkg.length() > 0) allow = " allow=" + whitelist(pkg, path);
             return "OK 0 " + first + allow;
         }
         return "FAIL " + res[0] + " " + first;
+    }
+
+    /**
+     * pm install 给的路径是 system_server 去打开的；SELinux 不许它读 /sdcard(fuse)。
+     * 按候选目录顺序把 APK 拷过去（同属 uid=1000 的可读目录），返回可用的绝对路径。
+     */
+    private static String stage(File src) {
+        String[] dirs = {
+            "/data/data/com.android.engmode/cache",
+            "/data/local/tmp",
+        };
+        byte[] buf = new byte[8192];
+        for (String dir : dirs) {
+            File d = new File(dir);
+            if (!d.isDirectory()) continue;
+            File dst = new File(d, "gz_" + src.getName());
+            InputStream in = null;
+            OutputStream os = null;
+            try {
+                in = new FileInputStream(src);
+                os = new FileOutputStream(dst);
+                int n;
+                while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                os.flush();
+                os.close();
+                os = null;
+                in.close();
+                in = null;
+                if (dst.length() == src.length()) return dst.getAbsolutePath();
+            } catch (IOException ignored) {
+            } finally {
+                if (os != null) try { os.close(); } catch (IOException ignored) { }
+                if (in != null) try { in.close(); } catch (IOException ignored) { }
+            }
+        }
+        return null;
     }
 
     /**

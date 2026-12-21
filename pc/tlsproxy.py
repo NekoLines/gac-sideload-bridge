@@ -61,9 +61,7 @@ def _leaf(ca_dir, host):
     os.makedirs(CACHE, exist_ok=True)
     crt_path = os.path.join(CACHE, host + ".crt")
     key_path = os.path.join(CACHE, host + ".key")
-    if os.path.exists(crt_path) and os.path.exists(key_path):
-        return crt_path, key_path
-
+    # 每次启动都现签一张叶证书：避免上次崩溃/半写留下的坏文件让 load_cert_chain 报 PEM lib
     ca_cert, ca_key = _load_ca(ca_dir)
     key = ec.generate_private_key(ec.SECP256R1())
     now = datetime.utcnow()
@@ -249,6 +247,9 @@ class _Offline:
         home = open(os.path.join(offline_dir, "homepage.json"), "rb").read()
         detail = open(os.path.join(offline_dir, "detail.json"), "rb").read()
         pub = open(os.path.join(offline_dir, "pubkey.pem"), encoding="utf-8").read()
+        # 下载源也走本机（照 ESP32 固件）：pkgUrl / logoUrl 指向本机的 wksz_9.9.9.apk/.jpg
+        self.apk = open(os.path.join(offline_dir, "wksz.apk"), "rb").read()
+        self.icon = open(os.path.join(offline_dir, "wksz_icon.jpg"), "rb").read()
         self.home = patchmod.patch_body(home, entry)
         self.detail = patchmod.patch_detail(detail, entry)
         qi = {"code": "0000", "msg": None, "success": True,
@@ -272,6 +273,7 @@ def _handle_offline(client, off):
             fp.read(clen)
         p = path.split("?", 1)[0]
         body = None
+        ctype = "application/json; charset=utf-8"
         if "/appinfo/appinfos/lageModel" in p:
             body = _EMPTY_LIST
         elif "/appRsaKey/queryInuse" in p:
@@ -284,6 +286,12 @@ def _handle_offline(client, off):
             seg = p.split("/appinfo/appinfos/", 1)[1].split("/")
             if seg and seg[0].isdigit():
                 body = off.detail
+        elif p.endswith("/cas-appstore/prod/wksz_9.9.9.apk"):
+            body = off.apk
+            ctype = "application/vnd.android.package-archive"
+        elif p.endswith("/cas-appstore/prod/wksz_9.9.9.jpg"):
+            body = off.icon
+            ctype = "image/jpeg"
         try:
             print("[offline] %d %s" % (200 if body is not None else 404, p), flush=True)
         except Exception:
@@ -304,21 +312,49 @@ def _handle_offline(client, off):
 
 
 def _wrap_offline(conn, ctx, off):
+    peer = "?"
     try:
+        peer = "%s:%s" % conn.getpeername()[:2]
         tls = ctx.wrap_socket(conn, server_side=True)
-    except Exception:
+    except Exception as e:
+        try:
+            print("[tls] %s handshake FAIL: %r" % (peer, e), flush=True)
+        except Exception:
+            pass
         try:
             conn.close()
         except Exception:
             pass
         return
+    try:
+        print("[tls] %s handshake ok" % peer, flush=True)
+    except Exception:
+        pass
     _handle_offline(tls, off)
 
 
-def serve_offline(port, ca_dir, entry, offline_dir, stop_event=None):
+def _server_ctx(ca_dir):
+    """建 TLS 上下文并加载证书链；PEM lib 之类错误时删缓存重建再试一次。"""
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     crt, key = _leaf(ca_dir, HOST)
-    ctx.load_cert_chain(_chain_file(ca_dir, HOST, crt), key)
+    chain = _chain_file(ca_dir, HOST, crt)
+    try:
+        ctx.load_cert_chain(chain, key)
+    except ssl.SSLError as e:
+        print("[tls] 加载证书链失败：%s（chain=%d 字节 key=%d 字节），重建缓存重试"
+              % (e, os.path.getsize(chain), os.path.getsize(key)), flush=True)
+        for p in (crt, key, chain):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+        crt, key = _leaf(ca_dir, HOST)
+        ctx.load_cert_chain(_chain_file(ca_dir, HOST, crt), key)
+    return ctx
+
+
+def serve_offline(port, ca_dir, entry, offline_dir, stop_event=None):
+    ctx = _server_ctx(ca_dir)
     off = _Offline(offline_dir, entry)
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -337,9 +373,7 @@ def serve_offline(port, ca_dir, entry, offline_dir, stop_event=None):
 
 
 def serve(port, ca_dir, entry, stop_event=None, upstream_port=443, client_cert=None):
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    crt, key = _leaf(ca_dir, HOST)
-    ctx.load_cert_chain(_chain_file(ca_dir, HOST, crt), key)
+    ctx = _server_ctx(ca_dir)
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind(("0.0.0.0", port))

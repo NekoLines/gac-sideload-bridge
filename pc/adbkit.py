@@ -14,9 +14,18 @@ def find_adb(hint=""):
     return p or "adb"
 
 
+def _decode(b):
+    for enc in ("utf-8", "mbcs", "gbk"):
+        try:
+            return b.decode(enc)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return b.decode("utf-8", "replace")
+
+
 def run(adb, *args, timeout=60):
-    r = subprocess.run([adb] + list(args), capture_output=True, text=True, timeout=timeout)
-    return (r.stdout or "") + (r.stderr or "")
+    r = subprocess.run([adb] + list(args), capture_output=True, timeout=timeout)
+    return _decode(r.stdout or b"") + _decode(r.stderr or b"")
 
 
 def wait_device(adb, timeout=180):

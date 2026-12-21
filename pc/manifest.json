@@ -3,15 +3,15 @@
   "appPackage": "air.com.gongfubb.wksz.car",
   "appProvider": "",
   "latestVersion": "9.9.9",
-  "pkgUrl": "https://cdn.jsdelivr.net/gh/NekoLines/gac-sideload-bridge@120c03a/app/release/app-20261221-1530.apk",
+  "pkgUrl": "https://appstore.gacicv.com/cas-appstore/prod/wksz_9.9.9.apk",
   "pkgSize": 66469,
-  "pkgHash": "4949b1e2e3ad7606812ede39fb948b9b433eb73430ec2f4df7f84385480fdea4",
-  "pkgSignature": "G4R0qE1bEVKQ6wTeqQUFF8+/6tT2LicEXOmK1swkPD6ZHgG1lq9dccZyq8InrBjwQaP/g271gwNry+ruObO9xQT6O1E5LssxZECyxVF3lYYfKhn2TQVEBwlmnRh4E02MZixA2LLFgezKsmCn3cxKrcqNp1gcnDe0FCC9X2DMa6myJ3YZ9uzxv7sUEWHDTA33zD4uM8WnvYlzD4kUIbKY+L8zFtpggH3mxGcKSMIB5XjLWSG53KosL8VWw/aG3B2tz/EeXf9v+3RpuapKsIbrbSpKcAYZUCgPfKdyq9yxdw290Wc5InyWEIOilUg6hqoFQz2frOR0ZJs3HySq55vESg==",
-  "signature": "aWj3dTcNlpSuxJlwWe0QiUn9J+O23VlcEpDr8fZj6zDHHZjkkGAik/RlNm+T5I6g8nL+xl+0wzTdz3oXS39cPDr7oUJECwfpL2mozQo++aSDHUKPJgXENqyv3Oyg8CcERKKlmFqgjgOiHZQ1VNnMqgP+9Sj+Nb+xCcwmOScZW7Iknc0dBIp+M7OSnnjKeSHtetMsKASU2OqfTaSrvH1IdzM9bKMkhLYQxXGUjBhxr0iOf17ZzUK4m79j2bEuAMwaTTfbBmfAMHZoxkOSJrCDogscnuZsnVSTusJ2SwRVE/wjtp4GuwKLtgEyFf5bX/PSKY1Q9yKC1RSFELwh/zd3gg==",
+  "pkgHash": "ff613a8827da70ea63dbc97d0332fe83737374b4ba38907342ab9759fce92c36",
+  "pkgSignature": "bUIvePy9CHnYVjh2vi94A5bNC0MxHf94w4R6oeNGAvFnMR8Oqi83XPUJ3LZHiEODMymjNKL5NQLHYO0ED8QazJloRCG4iyyrfUV6hkgQiD1Ki6uEvSj64d8HzXl11n1boUG2dRcb/Blsjk3Vmu/kKARU9q1EqEeFQvF/Rr9sjKMEJgfbLviOd73HdPbGYhRkBokeKPf1W9qumT2VCutciQPgPcSx8GY8qCLPcI1RGXlXfmietCqF0Tygso3RKaqJtLEO+pOTQ2yEGwM93of73kFBc8zVA1QB0fz1KJkngaiGJwIDMEbM+cEQ5HNzP8OX1m2ceITxdDKwXO80kGw2ww==",
+  "signature": "dmmy+PrKuUKOZMflLWfdDWBINZqvovN5gURQpY9PDkZz0VfIfNbmU0AvGvuKxfLCs4On/YUImIbH8L6rlRfVUXbDgQnoUHn7uPt57zIPceFLC54Udw5/GuySOKCoRTJvOui6zJVxXDwDClogazwgMDv2sabNhB9E4bntx/zrbgaEMJJtezkqpa99yVFb+ezJHJewUlTmHm3cbUHDDkatjJHmIAXQz+zBLf8fpbzsq/hMoefkH7txlj7sasfbYdMHbT+a8CXURMOxIQ84pIiy2MJa2fBBIdhHqDD4cn1PesaKjWtU9JPzwJkzGB6P0494/jhTThhYNVdpinURh6yG7A==",
   "newVerificationSignature": "iQM4kb9eHsd4+3UzeeHZJoTJNJhqplJ6IMSpH+I7BFG4BRlaHwmtz0jzqJF3xB/u4dCddgbkuLka39qMJJaqyscsdPcJTPB/71hIQ5X2x8otyrTkKMR76oUGPu1iH9y3wW5kXYEZUbWAwuSoozl4FYywS2QHLahEua1pmbQXhTDvKqsJ9E72J8LqXMth/yKbo/W3gt39qLGjnfiS5uBOsmKF1itNyZlSDFxN5S4Gp9wLZjotyRra9L06QdD5LUo3efsbcq5S9QS50OsM1xGSTb5Bg1isTjhK0R2q00urOx9c3b8Bj8AKXv+rCCQuV+C3XgMYr9FO4OVSYpZ0NC32iQ==",
   "enableNewSignVerification": "on",
   "appDesc": "测试",
   "appIntro": "测试",
   "logoFileId": "20240531101558264CAiVM0Modv",
-  "logoUrl": "https://appstore-cos.gacicv.com/cas-appstore/prod/2024-05-31/1717121758200/17171217582001683599597458未标题-1.jpg"
+  "logoUrl": "https://appstore.gacicv.com/cas-appstore/prod/wksz_9.9.9.jpg"
 }

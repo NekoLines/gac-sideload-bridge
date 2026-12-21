@@ -217,6 +217,12 @@ def start(store_ips, local_port, stop_event=None):
             if owned is None or (src, sport) in owned:
                 return None
             return _DROP
+        sport = struct.unpack("!H", bytes(pkt[20:22]))[0]
+        if (pkt[33] & 0x02) and not (pkt[33] & 0x10):   # SYN，不打印 ACK 洪水
+            try:
+                print("[redirect] SYN %s:%d -> %s:%d" % (src, sport, dst, dport), flush=True)
+            except Exception:
+                pass
         _set_ip(pkt, _IP_DST, local_ip)
         pkt[22:24] = struct.pack("!H", target_port)
         return pkt

@@ -32,6 +32,16 @@ try {
 """
 
 
+def _decode(b):
+    """PowerShell 在中文 Windows 上按 GBK/OEM 输出；Python 3.15 默认 UTF-8 解码会炸，这里逐个试。"""
+    for enc in ("utf-8", "mbcs", "gbk"):
+        try:
+            return b.decode(enc)
+        except (UnicodeDecodeError, LookupError):
+            continue
+    return b.decode("utf-8", "replace")
+
+
 def start(ssid, password, timeout=40):
     fd, path = tempfile.mkstemp(suffix=".ps1")
     os.close(fd)
@@ -41,8 +51,9 @@ def start(ssid, password, timeout=40):
         r = subprocess.run(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path,
              "-Ssid", ssid, "-Pass", password],
-            capture_output=True, text=True, timeout=timeout)
-        return (r.returncode == 0 and "hotspot-started" in r.stdout), (r.stdout + r.stderr).strip()
+            capture_output=True, timeout=timeout)
+        out = _decode(r.stdout) + _decode(r.stderr)
+        return (r.returncode == 0 and "hotspot-started" in out), out.strip()
     finally:
         try:
             os.remove(path)
