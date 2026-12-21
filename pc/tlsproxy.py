@@ -284,6 +284,10 @@ def _handle_offline(client, off):
             seg = p.split("/appinfo/appinfos/", 1)[1].split("/")
             if seg and seg[0].isdigit():
                 body = off.detail
+        try:
+            print("[offline] %d %s" % (200 if body is not None else 404, p), flush=True)
+        except Exception:
+            pass
         if body is None:
             resp = b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         else:
