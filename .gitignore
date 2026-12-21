@@ -9,3 +9,5 @@ app/res.zip
 app/assets/bridge.jar
 *.idsig
 bridge/bridge.jar
+pc/WinDivert.dll
+pc/WinDivert64.sys
