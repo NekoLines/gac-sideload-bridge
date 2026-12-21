@@ -61,6 +61,10 @@ def cmd_check(cfg, entry):
     print("[%s] manifest 三签/地址    %s" % ("OK" if not missing else "--",
                                           "完整" if not missing else "缺：" + ",".join(missing)))
     ok &= not missing
+    cc = cfg.get("net", "client_cert", fallback="").strip()
+    if cc:
+        print("[%s] 4430 客户端证书        %s" % ("OK" if os.path.exists(cc) else "--", cc))
+        ok &= os.path.exists(cc)
     adb = adbkit.find_adb(cfg.get("adb", "path", fallback=""))
     print("[%s] adb                   %s" % ("OK" if adb else "--", adb))
     try:
@@ -86,6 +90,8 @@ def cmd_hijack(cfg, entry):
     ca_dir = os.path.join(os.path.dirname(HERE), "ca")
     api_port = cfg.getint("net", "api_port", fallback=4430)
     client_cert = cfg.get("net", "client_cert", fallback="").strip() or None
+    if client_cert and not os.path.exists(client_cert):
+        print("警告：client_cert 不存在：%s —— 4430 上游会握手失败（车机商店只走 4430）" % client_cert)
     threading.Thread(target=tlsproxy.serve, args=(port, ca_dir, entry, stop), daemon=True).start()
     threading.Thread(target=tlsproxy.serve, args=(port + 1, ca_dir, entry, stop),
                      kwargs=dict(upstream_port=api_port, client_cert=client_cert), daemon=True).start()
