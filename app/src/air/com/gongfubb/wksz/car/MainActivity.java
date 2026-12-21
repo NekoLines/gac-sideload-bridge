@@ -200,19 +200,20 @@ public class MainActivity extends Activity {
         out.flush();
     }
 
-    /** 进入系统自带的 ADB 开关页面（Naraku 同款：正确包名 + 候选链 + uid=1000 兜底）。 */
+    /** 打开 ADB 页：直启 AdbActivity；被挡住就交给 uid=1000 服务，最后才退工程模式首页。 */
     private void openAdb() {
-        openEntry("ADB 页", new String[]{ADB_CLS, ENG_HOME_CLS, ENG_LAUNCHER_CLS}, null);
+        openEntry("ADB 页", new String[]{ADB_CLS}, null);
     }
 
-    /** 复制启动命令并进入系统命令页面。 */
+    /** 复制启动命令并打开命令页。 */
     private void openCmd() {
-        openEntry("命令页", new String[]{CMD_CLS, ENG_LAUNCHER_CLS}, CMD);
+        openEntry("命令页", new String[]{CMD_CLS}, CMD);
     }
 
     /**
-     * 按候选顺序直启工程模式页面；全部失败时把 am start 命令复制到剪贴板，
-     * 再交给已在运行的 uid=1000 服务（EngBridge）按同样顺序重试。
+     * 对齐 Naraku 的顺序：先直启目标 activity；失败时**不**先退到工程模式首页，
+     * 而是把 am start 交给 uid=1000 的 EngBridge 代启（工程模式页面属系统 uid，
+     * 第三方 app 直启可能被权限挡住，Naraku 实测这条能成）；服务也不可用才退到首页。
      */
     private void openEntry(final String label, final String[] classes, final String copyOnSuccess) {
         StringBuilder why = new StringBuilder();
@@ -221,11 +222,9 @@ public class MainActivity extends Activity {
             if (err == null) {
                 // 先写剪贴板再拉起目标页：Android 10+ 后台应用读剪贴板受限，顺序不能反
                 if (copyOnSuccess != null) copy(copyOnSuccess);
-                String hit = ENG_HOME_CLS.equals(cls) || ENG_LAUNCHER_CLS.equals(cls)
-                        ? "工程模式（未找到独立" + label + "）" : label;
                 status.setText(copyOnSuccess != null
-                        ? "已打开" + hit + "，命令已复制，粘贴后回车：\n" + copyOnSuccess
-                        : "已打开" + hit);
+                        ? "已打开" + label + "，命令已复制，粘贴后回车：\n" + copyOnSuccess
+                        : "已打开" + label);
                 return;
             }
             why.append(cls).append('=').append(err).append(';');
@@ -241,7 +240,7 @@ public class MainActivity extends Activity {
         // 服务在线则让它以 uid=1000 身份再试一遍（最多等 600ms，不在主线程做网络）
         StringBuilder bridgeCmd = new StringBuilder("amstart");
         for (String cls : classes) bridgeCmd.append(' ').append(ENG_PKG).append('/').append(cls);
-        bridge(bridgeCmd.toString(), "已交给服务打开" + label,
+        bridge(bridgeCmd.toString(), "已通过服务打开" + label, label, cmd.toString(),
                 "直启失败，命令已复制到剪贴板：\n" + cmd + "\n服务未运行，可到命令页手动粘贴");
     }
 
@@ -253,8 +252,9 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 通过 EngBridge（uid=1000）执行一条命令，结果回写到状态栏。 */
-    private void bridge(final String line, final String okText, final String failText) {
+    /** 通过 EngBridge（uid=1000）执行一条命令，结果回写到状态栏；失败则退到工程模式首页。 */
+    private void bridge(final String line, final String okText, final String label,
+                        final String copiedCmd, final String failText) {
         new Thread(new Runnable() {
             public void run() {
                 Socket s = null;
@@ -278,15 +278,17 @@ public class MainActivity extends Activity {
                 final String out = res;
                 status.post(new Runnable() {
                     public void run() {
-                        if (out == null) {
-                            status.setText(failText);
-                        } else if (out.startsWith("OK")) {
+                        if (out != null && out.startsWith("OK")) {
                             status.setText(okText + "（服务返回 " + out + "）");
-                        } else if (out.startsWith("ERR ")) {
-                            status.setText(failText + "\n连接服务失败：" + out.substring(4));
-                        } else {
-                            status.setText("服务返回：" + out);
+                            return;
                         }
+                        // 服务也不可用：退到工程模式首页，至少让用户能手动点进去
+                        String err = start(ENG_PKG, ENG_HOME_CLS);
+                        if (err == null) err = start(ENG_PKG, ENG_LAUNCHER_CLS);
+                        String reason = out == null ? "" : "\n服务返回：" + out;
+                        status.setText(err == null
+                                ? "直启失败，已打开工程模式首页（未找到独立" + label + "）\n命令已复制：\n" + copiedCmd + reason
+                                : failText + reason);
                     }
                 });
             }
