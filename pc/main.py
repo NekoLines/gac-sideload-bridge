@@ -140,7 +140,11 @@ def cmd_install(cfg, apk, pkg):
         return 3
     print("设备：%s" % dev)
     remote = "/sdcard/Download/" + os.path.basename(apk)
-    print(adbkit.push(adb, apk, remote))
+    out = adbkit.push(adb, apk, remote)
+    print(out)
+    if "pushed" not in out:
+        print("推送失败，车机上下载目录没有这个文件（检查数据线 / 存储空间）。")
+        return 3
     print(adbkit.forward(adb, port))
     if not adbkit.ping(port, retries=10):
         print("车上服务还没起来：先在应用里完成“打开 ADB / 打开命令页并执行”。")

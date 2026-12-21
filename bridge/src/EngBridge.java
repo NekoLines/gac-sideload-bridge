@@ -72,9 +72,38 @@ public final class EngBridge {
             return amStart(a);
         }
         if (line.startsWith("install ")) {
-            String[] a = line.substring(8).trim().split("\\s+");
-            if (a.length < 1) return "FAIL - 参数缺失";
-            return install(a[0], a.length > 1 ? a[1] : null);
+            String rest = line.substring(8).trim();
+            if (rest.isEmpty()) return "FAIL - 参数缺失";
+            String path;
+            String pkg = null;
+            if (rest.startsWith("\"")) {
+                // 带引号："<路径>" [包名]
+                int q = rest.indexOf('"', 1);
+                if (q < 0) return "FAIL - 参数缺失";
+                path = rest.substring(1, q);
+                String tail = rest.substring(q + 1).trim();
+                if (!tail.isEmpty()) pkg = tail.split("\\s+")[0];
+            } else {
+                // 不带引号：文件名可能含空格，取到第一个以 .apk 结尾的 token 作为路径结尾
+                String[] a = rest.split("\\s+");
+                int end = -1;
+                for (int i = 0; i < a.length; i++) {
+                    if (a[i].toLowerCase(Locale.US).endsWith(".apk")) { end = i; break; }
+                }
+                if (end < 0) {
+                    path = a[0];
+                    if (a.length > 1) pkg = a[1];
+                } else {
+                    StringBuilder sb = new StringBuilder();
+                    for (int i = 0; i <= end; i++) {
+                        if (i > 0) sb.append(' ');
+                        sb.append(a[i]);
+                    }
+                    path = sb.toString();
+                    if (end + 1 < a.length) pkg = a[end + 1];
+                }
+            }
+            return install(path, pkg);
         }
         return "FAIL - 未知命令";
     }
