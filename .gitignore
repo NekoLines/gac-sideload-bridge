@@ -8,3 +8,4 @@ app/unaligned.apk
 app/res.zip
 app/assets/bridge.jar
 *.idsig
+bridge/bridge.jar

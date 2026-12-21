@@ -3,15 +3,17 @@ import java.net.*;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.util.*;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
  * EngBridge —— 车机侧安装代理。
  *
- * 只做三件事：
+ * 只做四件事：
  *   ping                     -> pong uid=<uid>
  *   install <apk> [pkg]      -> 以商店身份安装，并尝试登记防火墙白名单
+ *   amstart <pkg>/<cls>...   -> 以 uid=1000 身份 am start -n（工程模式页面兜底）
  *   quit                     -> 退出
  *
  * 由工程模式 CMD（uid=1000）启动：
@@ -43,6 +45,7 @@ public final class EngBridge {
     }
 
     private static void handle(Socket s) throws IOException {
+        s.setSoTimeout(30000);   // 防本地进程连上不发数据把单线程 accept 卡死
         BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), "UTF-8"));
         Writer out = new OutputStreamWriter(s.getOutputStream(), "UTF-8");
         String line;
@@ -62,6 +65,11 @@ public final class EngBridge {
                 public void run() { try { Thread.sleep(200); } catch (InterruptedException ignored) { } System.exit(0); }
             }).start();
             return "bye";
+        }
+        if (line.startsWith("amstart ")) {
+            String[] a = line.substring(8).trim().split("\\s+");
+            if (a.length > 8) return "FAIL - 组件过多";
+            return amStart(a);
         }
         if (line.startsWith("install ")) {
             String[] a = line.substring(8).trim().split("\\s+");
@@ -88,6 +96,26 @@ public final class EngBridge {
             if (r != null) try { r.close(); } catch (IOException ignored) { }
         }
         return "?";
+    }
+
+    /**
+     * 以当前 uid（工程模式 CMD 的 uid=1000）逐个尝试 am start -n，返回第一个成功者。
+     * 注意：am 对「类不存在 / 权限拒绝 / 未解析」也只 return 0（AOSP
+     * ActivityManagerShellCommand.runStartActivity），所以必须同时看输出里有没有 Error。
+     */
+    private static String amStart(String[] components) {
+        StringBuilder fail = new StringBuilder();
+        for (String c : components) {
+            if (c.isEmpty()) continue;
+            if (!c.matches("[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+")) { fail.append(c).append("=格式无效 "); continue; }
+            String[] res = exec("/system/bin/am", "start", "-n", c);
+            String all = res[2];
+            boolean ok = "0".equals(res[0]) && !all.contains("timeout")
+                    && !all.contains("Error") && !all.contains("Permission Denial");
+            if (ok) return "OK 0 " + c;
+            fail.append(c).append('=').append(res[0]).append(':').append(res[1]).append(' ');
+        }
+        return "FAIL " + fail.toString().trim();
     }
 
     private static String install(String path, String pkg) {
@@ -173,21 +201,39 @@ public final class EngBridge {
         return null;
     }
 
-    /** 执行命令，返回 {exitCode, 第一行, 全部输出} */
-    private static String[] exec(String... cmd) {
-        StringBuilder sb = new StringBuilder();
+    /** 执行命令，返回 {exitCode, 第一行, 全部输出}；10s 超时强制杀掉，避免卡死单线程服务。 */
+    private static String[] exec(final String... cmd) {
+        final StringBuilder sb = new StringBuilder();
         String code = "?";
+        Process p = null;
         try {
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.redirectErrorStream(true);
-            Process p = pb.start();
-            BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), "UTF-8"));
-            String l;
-            while ((l = r.readLine()) != null) {
-                sb.append(l).append('\n');
+            p = pb.start();
+            final InputStream is = p.getInputStream();
+            Thread drain = new Thread(new Runnable() {
+                public void run() {
+                    BufferedReader r = null;
+                    try {
+                        r = new BufferedReader(new InputStreamReader(is, "UTF-8"));
+                        String l;
+                        while ((l = r.readLine()) != null) sb.append(l).append('\n');
+                    } catch (IOException ignored) {
+                    } finally {
+                        if (r != null) try { r.close(); } catch (IOException ignored) { }
+                    }
+                }
+            });
+            drain.setDaemon(true);
+            drain.start();
+            if (p.waitFor(10, TimeUnit.SECONDS)) {
+                code = String.valueOf(p.exitValue());
+            } else {
+                p.destroyForcibly();
+                code = "timeout";
+                sb.append("timeout");
             }
-            r.close();
-            code = String.valueOf(p.waitFor());
+            drain.join(1000);
         } catch (Throwable t) {
             sb.append("exec error: ").append(t);
         }
