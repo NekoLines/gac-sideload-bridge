@@ -61,7 +61,7 @@ def cmd_check(cfg, entry):
     print("[%s] manifest 三签/地址    %s" % ("OK" if not missing else "--",
                                           "完整" if not missing else "缺：" + ",".join(missing)))
     ok &= not missing
-    if cfg.getboolean("net", "offline", fallback=False):
+    if cfg.getboolean("net", "offline", fallback=True):
         od = os.path.join(HERE, "offline")
         has_od = os.path.isdir(od) and all(os.path.exists(os.path.join(od, f))
                                            for f in ("homepage.json", "detail.json", "pubkey.pem"))
@@ -96,7 +96,7 @@ def cmd_hijack(cfg, entry):
     stop = threading.Event()
     ca_dir = os.path.join(os.path.dirname(HERE), "ca")
     api_port = cfg.getint("net", "api_port", fallback=4430)
-    if cfg.getboolean("net", "offline", fallback=False):
+    if cfg.getboolean("net", "offline", fallback=True):
         odir = os.path.join(HERE, "offline")
         threading.Thread(target=tlsproxy.serve_offline, args=(port, ca_dir, entry, odir, stop), daemon=True).start()
         threading.Thread(target=tlsproxy.serve_offline, args=(port + 1, ca_dir, entry, odir, stop), daemon=True).start()
